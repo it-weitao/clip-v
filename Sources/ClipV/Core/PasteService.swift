@@ -69,12 +69,13 @@ enum PasteService {
             return .copiedOnly
         }
 
-        if let targetApp, !targetApp.isTerminated, !targetApp.isActive {
+        // 即使 nonactivatingPanel 打开期间 targetApp.isActive 仍为 true，关闭面板后也需显式调用 activate() 让原窗口立即重获 Key Window 焦点
+        if let targetApp, !targetApp.isTerminated {
             targetApp.activate()
         }
 
-        // 留出极短窗口期让面板完成退场且原输入框稳定接收键盘流
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+        // 留出 60ms 让 WindowServer 完成 Key Window 焦点回交后再注入 Cmd+V
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
             postSyntheticCommandV()
         }
 
@@ -279,10 +280,19 @@ enum PasteService {
             .replacingOccurrences(of: "\"", with: "&quot;")
     }
 
-    /// 使用 .privateState 隔离物理键盘修饰键状态，防止用户按 Shift+Enter 或 Cmd+数字未松手时污染虚拟按键为 Cmd+Shift+V
+    /// 关键注意点：
+    /// 1. 必须投递到 .cgSessionEventTap 而非 .cghidEventTap：cghidEventTap 位于硬件 HID 层，会被用户系统的「修饰键互换 (Command↔Control)」二次改写为 Ctrl+V；
+    /// 2. 抑制合成窗口期内的物理键盘修饰键残留，避免用户按 Shift+Enter 或 Option/Win+V 未完全松手时污染虚拟按键。
     private static func postSyntheticCommandV() {
-        guard let source = CGEventSource(stateID: .privateState) else { return }
+        guard let source = CGEventSource(stateID: .combinedSessionState) else { return }
+        source.setLocalEventsFilterDuringSuppressionState(
+            [.permitLocalMouseEvents, .permitSystemDefinedEvents],
+            state: .eventSuppressionStateSuppressionInterval
+        )
+
         let vKeyCode = CGKeyCode(kVK_ANSI_V)
+        // 同时附带设备左 Command 掩码 (0x000008)，兼容严格校验硬件修饰位的原生与 Electron 应用
+        let cmdFlags = CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | 0x000008)
 
         guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: false)
@@ -290,10 +300,10 @@ enum PasteService {
             return
         }
 
-        keyDown.flags = .maskCommand
-        keyUp.flags = .maskCommand
+        keyDown.flags = cmdFlags
+        keyUp.flags = cmdFlags
 
-        keyDown.post(tap: .cghidEventTap)
-        keyUp.post(tap: .cghidEventTap)
+        keyDown.post(tap: .cgSessionEventTap)
+        keyUp.post(tap: .cgSessionEventTap)
     }
 }
