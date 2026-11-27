@@ -49,5 +49,7 @@ if [[ "${1:-}" == "--install" ]]; then
     pkill -x "${APP_NAME}" 2>/dev/null || true
     rm -rf "${TARGET_APP}"
     cp -R "${APP_BUNDLE}" "${TARGET_APP}"
+    # Ad-hoc 签名每次重编后二进制 CDHash 会变化，重置旧 TCC 记录避免系统设置出现「开关显示开启但实际失效」的假状态
+    tccutil reset Accessibility "${BUNDLE_ID}" 2>/dev/null || true
     echo "✅ 已安装至 ${TARGET_APP}"
 fi

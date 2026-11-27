@@ -60,6 +60,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         setupStatusBarItem()
+        installAccessibilityPrewarmer()
+    }
+
+    private func installAccessibilityPrewarmer() {
+        CaretLocator.prewarmAccessibilityIfTrusted(for: NSWorkspace.shared.frontmostApplication)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { notification in
+            let activated = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            CaretLocator.prewarmAccessibilityIfTrusted(for: activated)
+        }
     }
 
     private func setupStatusBarItem() {
